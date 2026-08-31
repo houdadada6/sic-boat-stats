@@ -47,6 +47,43 @@
         .unsaved-indicator { display: none; font-size: 0.75rem; color: #ff9800; font-weight: 700; margin-left: 8px; }
         .unsaved-indicator.show { display: inline; }
         
+        .meta-card {
+            background: white;
+            border-radius: 16px;
+            padding: 18px 20px;
+            margin-bottom: 18px;
+            box-shadow: 0 8px 30px rgba(0,0,0,0.15);
+        }
+        .meta-grid {
+            display: grid;
+            grid-template-columns: 1fr 1.4fr;
+            gap: 14px;
+        }
+        .meta-field label {
+            display: block;
+            font-size: 0.82rem;
+            font-weight: 700;
+            color: #555;
+            margin-bottom: 6px;
+        }
+        .meta-field input, .meta-field textarea {
+            width: 100%;
+            padding: 12px 14px;
+            border: 2px solid #e0e0e0;
+            border-radius: 10px;
+            font-size: 0.95rem;
+            font-family: inherit;
+            transition: border-color 0.2s, box-shadow 0.2s;
+            background: #fafafa;
+        }
+        .meta-field input:focus, .meta-field textarea:focus {
+            outline: none;
+            border-color: #5e35b1;
+            box-shadow: 0 0 0 3px rgba(94,53,177,0.12);
+            background: white;
+        }
+        .meta-field textarea { min-height: 48px; resize: vertical; }
+        
         .section-title {
             color: white;
             font-size: 1.1rem;
@@ -273,6 +310,7 @@
             .header h1 { font-size: 1.4rem; }
             .ovens-grid { grid-template-columns: 1fr; }
             .summary-grid { grid-template-columns: repeat(2, 1fr); }
+            .meta-grid { grid-template-columns: 1fr; }
             .actions { flex-direction: column; }
             .btn { width: 100%; justify-content: center; }
             .status-bar { flex-direction: column; align-items: flex-start; }
@@ -299,6 +337,19 @@
             <div class="status-item">
                 <span>🆔 存储：</span>
                 <span id="pantryIdDisplay" style="font-family:monospace;font-size:0.82rem;color:#5e35b1;cursor:pointer;" title="点击修改">未设置</span>
+            </div>
+        </div>
+
+        <div class="meta-card">
+            <div class="meta-grid">
+                <div class="meta-field">
+                    <label for="submitterInput">👤 提交人（工号 + 姓名）</label>
+                    <input type="text" id="submitterInput" placeholder="例如：E922371 侯斌" autocomplete="name">
+                </div>
+                <div class="meta-field">
+                    <label for="remarkInput">📝 备注</label>
+                    <input type="text" id="remarkInput" placeholder="例如：黄光区10号烤箱烘烤fin等">
+                </div>
             </div>
         </div>
         
@@ -334,14 +385,14 @@
         
         <div class="actions">
             <button class="btn btn-primary" id="saveBtn" onclick="saveData()">💾 保存并提交</button>
-            <button class="btn btn-secondary" id="copyBtn" onclick="copyText()">📋 复制文本内容</button>
+            <button class="btn btn-secondary" id="copyBtn" onclick="copyText()">📋 复制统计文本</button>
             <button class="btn btn-warning" id="shareBtn" onclick="generateShareLink()">🔗 生成分享链接</button>
             <button class="btn btn-danger" id="clearBtn" onclick="clearAll()">🗑️ 清空数据</button>
         </div>
         
         <div class="share-link-box" id="shareLinkBox">
             <input type="text" class="share-link-input" id="shareLinkInput" readonly>
-            <button class="btn btn-secondary" style="padding:8px 14px;font-size:0.8rem;" onclick="copyShareLink()">复制</button>
+            <button class="btn btn-secondary" style="padding:8px 14px;font-size:0.8rem;" onclick="copyShareLink()">复制链接</button>
         </div>
         
         <div class="text-preview" id="textPreview"></div>
@@ -368,13 +419,10 @@
             </div>
         </div>
     </div>
-
     <script>
-        // ==================== 配置 ====================
         const PANTRY_API_BASE = 'https://getpantry.cloud/apiv1';
         const BASKET_NAME = 'sic-boat-stats-v2';
         
-        // 烤箱定义: [区域, 编号列表]
         const OVENS = [
             { area: '49v', ids: ['49V'] },
             { area: 'yellow', ids: ['10', '9', '8'] }
@@ -386,17 +434,25 @@
             { key: 'dummy', label: 'Dummy', class: 'dummy' }
         ];
         
-        // ==================== 状态 ====================
         let pantryId = '';
         let currentData = {};
         let savedData = {};
+        let currentSubmitter = '';
+        let currentRemark = '';
+        let savedSubmitter = '';
+        let savedRemark = '';
         let isLocalMode = false;
         let lastModifiedTime = null;
         
-        // ==================== 初始化 ====================
         function init() {
             const params = new URLSearchParams(window.location.search);
             const urlPantryId = params.get('pantry');
+            
+            const savedLocalSubmitter = localStorage.getItem('sic_boat_submitter_v2');
+            if (savedLocalSubmitter) {
+                currentSubmitter = savedLocalSubmitter;
+                document.getElementById('submitterInput').value = savedLocalSubmitter;
+            }
             
             if (urlPantryId) {
                 pantryId = urlPantryId;
@@ -423,9 +479,18 @@
             document.getElementById('pantryIdDisplay').addEventListener('click', () => {
                 document.getElementById('setupModal').classList.add('active');
             });
+            
+            document.getElementById('submitterInput').addEventListener('input', function() {
+                currentSubmitter = this.value.trim();
+                localStorage.setItem('sic_boat_submitter_v2', currentSubmitter);
+                checkChanges();
+            });
+            document.getElementById('remarkInput').addEventListener('input', function() {
+                currentRemark = this.value.trim();
+                checkChanges();
+            });
         }
         
-        // ==================== 渲染 ====================
         function renderAllOvens() {
             OVENS.forEach(group => {
                 const gridId = group.area === '49v' ? 'ovensGrid-49v' : 'ovensGrid-yellow';
@@ -468,7 +533,6 @@
             });
         }
         
-        // ==================== 数据操作 ====================
         function getSlotValue(ovenId, slotId) {
             return currentData[ovenId] ? currentData[ovenId][slotId] : 'vacant';
         }
@@ -489,7 +553,7 @@
             return count;
         }
         
-        function updateSummary() {
+        function getTotals() {
             let total = 0, normal = 0, dummy = 0, vacant = 0;
             OVENS.forEach(group => {
                 group.ids.forEach(ovenId => {
@@ -502,15 +566,21 @@
                     });
                 });
             });
-            
-            document.getElementById('totalBoats').textContent = total;
-            document.getElementById('totalNormal').textContent = normal;
-            document.getElementById('totalDummy').textContent = dummy;
-            document.getElementById('totalVacant').textContent = vacant;
+            return { total, normal, dummy, vacant };
+        }
+        
+        function updateSummary() {
+            const t = getTotals();
+            document.getElementById('totalBoats').textContent = t.total;
+            document.getElementById('totalNormal').textContent = t.normal;
+            document.getElementById('totalDummy').textContent = t.dummy;
+            document.getElementById('totalVacant').textContent = t.vacant;
         }
         
         function checkChanges() {
-            const hasChanges = JSON.stringify(currentData) !== JSON.stringify(savedData);
+            const dataChanged = JSON.stringify(currentData) !== JSON.stringify(savedData);
+            const metaChanged = currentSubmitter !== savedSubmitter || currentRemark !== savedRemark;
+            const hasChanges = dataChanged || metaChanged;
             const indicator = document.getElementById('unsavedIndicator');
             
             if (hasChanges) {
@@ -528,7 +598,11 @@
             }
         }
         
-        // ==================== 云端操作 ====================
+        function applyMetaToInputs() {
+            document.getElementById('submitterInput').value = currentSubmitter || '';
+            document.getElementById('remarkInput').value = currentRemark || '';
+        }
+        
         async function loadData() {
             if (isLocalMode) {
                 const local = localStorage.getItem('sic_boat_local_data_v2');
@@ -536,10 +610,16 @@
                     const parsed = JSON.parse(local);
                     currentData = parsed.data || {};
                     savedData = JSON.parse(JSON.stringify(currentData));
+                    currentSubmitter = parsed.submitter || currentSubmitter || '';
+                    currentRemark = parsed.remark || '';
+                    savedSubmitter = currentSubmitter;
+                    savedRemark = currentRemark;
                     lastModifiedTime = parsed.lastModified;
+                    applyMetaToInputs();
                     updateLastModified();
                     renderAllOvens();
                     updateSummary();
+                    checkChanges();
                 }
                 setStatus('online', '本地模式');
                 return;
@@ -558,10 +638,16 @@
                     const result = await response.json();
                     currentData = result.data || {};
                     savedData = JSON.parse(JSON.stringify(currentData));
+                    currentSubmitter = result.submitter || currentSubmitter || '';
+                    currentRemark = result.remark || '';
+                    savedSubmitter = currentSubmitter;
+                    savedRemark = currentRemark;
                     lastModifiedTime = result.lastModified;
+                    applyMetaToInputs();
                     updateLastModified();
                     renderAllOvens();
                     updateSummary();
+                    checkChanges();
                     setStatus('online', '已同步');
                 } else {
                     throw new Error('加载失败 ' + response.status);
@@ -572,13 +658,25 @@
             }
         }
         
+        function collectMetaFromInputs() {
+            currentSubmitter = document.getElementById('submitterInput').value.trim();
+            currentRemark = document.getElementById('remarkInput').value.trim();
+        }
+        
         async function saveData() {
+            collectMetaFromInputs();
+            
             if (isLocalMode) {
                 localStorage.setItem('sic_boat_local_data_v2', JSON.stringify({
                     data: currentData,
+                    submitter: currentSubmitter,
+                    remark: currentRemark,
                     lastModified: new Date().toISOString()
                 }));
+                if (currentSubmitter) localStorage.setItem('sic_boat_submitter_v2', currentSubmitter);
                 savedData = JSON.parse(JSON.stringify(currentData));
+                savedSubmitter = currentSubmitter;
+                savedRemark = currentRemark;
                 lastModifiedTime = new Date().toISOString();
                 updateLastModified();
                 checkChanges();
@@ -599,8 +697,10 @@
             try {
                 const payload = {
                     data: currentData,
+                    submitter: currentSubmitter,
+                    remark: currentRemark,
                     lastModified: new Date().toISOString(),
-                    modifiedBy: 'user'
+                    modifiedBy: currentSubmitter || 'user'
                 };
                 
                 const response = await fetch(PANTRY_API_BASE + '/pantry/' + pantryId + '/basket/' + BASKET_NAME, {
@@ -611,7 +711,10 @@
                 
                 if (response.ok) {
                     savedData = JSON.parse(JSON.stringify(currentData));
+                    savedSubmitter = currentSubmitter;
+                    savedRemark = currentRemark;
                     lastModifiedTime = payload.lastModified;
+                    if (currentSubmitter) localStorage.setItem('sic_boat_submitter_v2', currentSubmitter);
                     updateLastModified();
                     checkChanges();
                     setStatus('online', '已保存');
@@ -628,11 +731,15 @@
             }
         }
         
-        // ==================== 其他功能 ====================
-        function copyText() {
+        function buildStatsText() {
+            collectMetaFromInputs();
+            const t = getTotals();
+            
             let text = '49V + 黄光区 SiC Boat 统计表\n';
             text += '================================\n';
-            text += '生成时间：' + new Date().toLocaleString('zh-CN') + '\n\n';
+            text += '生成时间：' + new Date().toLocaleString('zh-CN') + '\n';
+            text += '提交人：' + (currentSubmitter || '未填写') + '\n';
+            text += '备注：' + (currentRemark || '无') + '\n\n';
             
             OVENS.forEach(group => {
                 text += (group.area === '49v' ? '【49V 区域】\n' : '【黄光区】\n');
@@ -640,7 +747,7 @@
                     text += '  烤箱 #' + ovenId + '\n';
                     SLOTS.forEach(slotId => {
                         const val = getSlotValue(ovenId, slotId);
-                        const label = TYPES.find(t => t.key === val).label;
+                        const label = TYPES.find(tp => tp.key === val).label;
                         text += '    槽位' + slotId + '：' + label + '\n';
                     });
                     const n = countType(ovenId, 'normal');
@@ -649,38 +756,66 @@
                 });
             });
             
-            let total = 0, normal = 0, dummy = 0;
-            OVENS.forEach(g => g.ids.forEach(ovenId => {
-                SLOTS.forEach(slotId => {
-                    const val = getSlotValue(ovenId, slotId);
-                    if (val !== 'vacant') total++;
-                    if (val === 'normal') normal++;
-                    if (val === 'dummy') dummy++;
-                });
-            }));
-            
             text += '【汇总】\n';
-            text += '总 Boat 数：' + total + '\n';
-            text += 'Normal 总数：' + normal + '\n';
-            text += 'Dummy 总数：' + dummy + '\n';
+            text += '总 Boat 数：' + t.total + '\n';
+            text += 'Normal 总数：' + t.normal + '\n';
+            text += 'Dummy 总数：' + t.dummy + '\n';
+            text += '空位总数：' + t.vacant + '\n';
             
             if (lastModifiedTime) {
                 text += '\n上次修改：' + new Date(lastModifiedTime).toLocaleString('zh-CN');
             }
+            return text;
+        }
+        
+        function fallbackCopy(text) {
+            const preview = document.getElementById('textPreview');
+            preview.textContent = text;
+            preview.classList.add('show');
             
-            navigator.clipboard.writeText(text).then(() => {
-                showToast('📋 文本已复制到剪贴板', 'success');
-            }).catch(() => {
-                const preview = document.getElementById('textPreview');
-                preview.textContent = text;
-                preview.classList.add('show');
+            const ta = document.createElement('textarea');
+            ta.value = text;
+            ta.setAttribute('readonly', '');
+            ta.style.position = 'fixed';
+            ta.style.left = '-9999px';
+            document.body.appendChild(ta);
+            ta.select();
+            ta.setSelectionRange(0, text.length);
+            let ok = false;
+            try { ok = document.execCommand('copy'); } catch (e) { ok = false; }
+            document.body.removeChild(ta);
+            return ok;
+        }
+        
+        function copyText() {
+            const text = buildStatsText();
+            const preview = document.getElementById('textPreview');
+            preview.textContent = text;
+            preview.classList.add('show');
+            
+            if (navigator.clipboard && navigator.clipboard.writeText) {
+                navigator.clipboard.writeText(text).then(() => {
+                    showToast('📋 统计文本已复制到剪贴板', 'success');
+                }).catch(() => {
+                    if (fallbackCopy(text)) {
+                        showToast('📋 统计文本已复制到剪贴板', 'success');
+                    } else {
+                        showToast('复制失败，请手动复制下方文本', 'info');
+                    }
+                });
+            } else if (fallbackCopy(text)) {
+                showToast('📋 统计文本已复制到剪贴板', 'success');
+            } else {
                 showToast('请手动复制下方文本', 'info');
-            });
+            }
         }
         
         function clearAll() {
             if (!confirm('⚠️ 确定要清空所有 4 个烤箱的数据吗？此操作不可恢复！')) return;
             currentData = {};
+            currentRemark = '';
+            document.getElementById('remarkInput').value = '';
+            document.getElementById('textPreview').classList.remove('show');
             renderAllOvens();
             updateSummary();
             checkChanges();
@@ -705,19 +840,29 @@
             input.value = shareUrl;
             box.classList.add('show');
             
-            navigator.clipboard.writeText(shareUrl).then(() => {
-                showToast('🔗 分享链接已复制！发给同事即可同步数据', 'success');
-            });
+            if (navigator.clipboard && navigator.clipboard.writeText) {
+                navigator.clipboard.writeText(shareUrl).then(() => {
+                    showToast('🔗 分享链接已复制！发给同事即可同步数据', 'success');
+                }).catch(() => {
+                    showToast('链接已生成，请点击「复制链接」', 'info');
+                });
+            } else {
+                showToast('链接已生成，请点击「复制链接」', 'info');
+            }
         }
         
         function copyShareLink() {
             const input = document.getElementById('shareLinkInput');
             input.select();
-            navigator.clipboard.writeText(input.value);
-            showToast('链接已复制', 'success');
+            const val = input.value;
+            if (navigator.clipboard && navigator.clipboard.writeText) {
+                navigator.clipboard.writeText(val).then(() => showToast('链接已复制', 'success'));
+            } else {
+                document.execCommand('copy');
+                showToast('链接已复制', 'success');
+            }
         }
         
-        // ==================== 设置 ====================
         function savePantryId() {
             const input = document.getElementById('pantryIdInput');
             const id = input.value.trim();
@@ -749,7 +894,6 @@
             showToast('已切换到本地模式（数据仅保存在本机浏览器）', 'info');
         }
         
-        // ==================== 辅助函数 ====================
         function setStatus(type, text) {
             const dot = document.getElementById('statusDot');
             const label = document.getElementById('statusText');
