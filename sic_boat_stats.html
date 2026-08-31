@@ -1,0 +1,780 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>49V + 黄光区 SiC Boat 统计表</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+            background: linear-gradient(135deg, #1a1a2e 0%, #16213e 50%, #0f3460 100%);
+            min-height: 100vh;
+            padding: 20px;
+            color: #333;
+        }
+        .container { max-width: 1000px; margin: 0 auto; }
+        .header {
+            text-align: center;
+            color: white;
+            margin-bottom: 25px;
+        }
+        .header h1 { font-size: 1.8rem; margin-bottom: 6px; text-shadow: 0 2px 8px rgba(0,0,0,0.4); }
+        .header p { opacity: 0.85; font-size: 0.9rem; }
+        
+        .status-bar {
+            background: rgba(255,255,255,0.95);
+            border-radius: 14px;
+            padding: 12px 20px;
+            margin-bottom: 20px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            flex-wrap: wrap;
+            gap: 10px;
+            box-shadow: 0 8px 30px rgba(0,0,0,0.2);
+        }
+        .status-item { display: flex; align-items: center; gap: 8px; font-size: 0.88rem; }
+        .status-dot {
+            width: 10px; height: 10px; border-radius: 50%;
+            background: #ccc; transition: all 0.3s;
+        }
+        .status-dot.online { background: #00e676; box-shadow: 0 0 10px rgba(0,230,118,0.6); }
+        .status-dot.offline { background: #ff5252; }
+        .status-dot.syncing { background: #ffd740; animation: pulse 1s infinite; }
+        @keyframes pulse { 0%,100%{opacity:1} 50%{opacity:0.3} }
+        .last-modified { color: #666; font-size: 0.85rem; }
+        .unsaved-indicator { display: none; font-size: 0.75rem; color: #ff9800; font-weight: 700; margin-left: 8px; }
+        .unsaved-indicator.show { display: inline; }
+        
+        .section-title {
+            color: white;
+            font-size: 1.1rem;
+            font-weight: 700;
+            margin: 20px 0 12px 0;
+            padding-left: 12px;
+            border-left: 4px solid #00e676;
+            text-shadow: 0 2px 4px rgba(0,0,0,0.3);
+        }
+        
+        .ovens-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+            gap: 16px;
+            margin-bottom: 10px;
+        }
+        
+        .oven-card {
+            background: white;
+            border-radius: 16px;
+            padding: 20px;
+            box-shadow: 0 8px 30px rgba(0,0,0,0.15);
+            transition: all 0.2s;
+            border: 2px solid transparent;
+        }
+        .oven-card:hover { transform: translateY(-3px); box-shadow: 0 12px 40px rgba(0,0,0,0.2); }
+        .oven-card.has-changes { border-color: #ffd740; background: #fffde7; }
+        
+        .oven-header {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            margin-bottom: 16px;
+            padding-bottom: 10px;
+            border-bottom: 2px solid #f0f0f0;
+        }
+        .oven-title { font-size: 1.15rem; font-weight: 700; display: flex; align-items: center; gap: 8px; }
+        .oven-number {
+            background: linear-gradient(135deg, #667eea, #764ba2);
+            color: white; width: 36px; height: 36px;
+            border-radius: 50%; display: flex;
+            align-items: center; justify-content: center;
+            font-size: 0.95rem; font-weight: 800;
+        }
+        .oven-stats { display: flex; gap: 8px; font-size: 0.75rem; }
+        .stat-badge { padding: 3px 8px; border-radius: 20px; font-weight: 700; }
+        .stat-badge.normal { background: #e3f2fd; color: #1565c0; }
+        .stat-badge.dummy { background: #fce4ec; color: #ad1457; }
+        
+        .slot {
+            margin-bottom: 12px;
+            padding: 12px;
+            background: #f8f9fa;
+            border-radius: 10px;
+            border: 2px solid #e9ecef;
+            transition: all 0.2s;
+        }
+        .slot:hover { border-color: #667eea; background: #f0f4ff; }
+        .slot-label { font-size: 0.8rem; color: #666; margin-bottom: 8px; font-weight: 700; }
+        .slot-options { display: flex; gap: 6px; }
+        .slot-btn {
+            flex: 1;
+            padding: 8px 10px;
+            border: 2px solid #dee2e6;
+            border-radius: 8px;
+            background: white;
+            cursor: pointer;
+            font-size: 0.82rem;
+            font-weight: 700;
+            transition: all 0.15s;
+            text-align: center;
+            user-select: none;
+        }
+        .slot-btn:hover { border-color: #667eea; transform: scale(1.03); }
+        .slot-btn.selected { border-color: transparent; color: white; box-shadow: 0 4px 12px rgba(0,0,0,0.15); }
+        .slot-btn.selected.vacant { background: linear-gradient(135deg, #9e9e9e, #bdbdbd); }
+        .slot-btn.selected.normal { background: linear-gradient(135deg, #2196f3, #1565c0); }
+        .slot-btn.selected.dummy { background: linear-gradient(135deg, #e91e63, #ad1457); }
+        
+        .summary-card {
+            background: white;
+            border-radius: 16px;
+            padding: 24px;
+            margin: 20px 0;
+            box-shadow: 0 8px 30px rgba(0,0,0,0.15);
+        }
+        .summary-title { font-size: 1.1rem; font-weight: 700; margin-bottom: 16px; display: flex; align-items: center; gap: 8px; }
+        .summary-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; }
+        .summary-item { text-align: center; padding: 16px 10px; border-radius: 12px; background: #f8f9fa; }
+        .summary-item.total { background: linear-gradient(135deg, #667eea20, #764ba220); }
+        .summary-item.normal { background: #e3f2fd; }
+        .summary-item.dummy { background: #fce4ec; }
+        .summary-value { font-size: 1.8rem; font-weight: 800; margin-bottom: 4px; }
+        .summary-item.total .summary-value { color: #5e35b1; }
+        .summary-item.normal .summary-value { color: #1565c0; }
+        .summary-item.dummy .summary-value { color: #ad1457; }
+        .summary-label { font-size: 0.8rem; color: #666; font-weight: 700; }
+        
+        .actions {
+            display: flex;
+            gap: 12px;
+            flex-wrap: wrap;
+            justify-content: center;
+            margin-top: 20px;
+        }
+        .btn {
+            padding: 13px 24px;
+            border: none;
+            border-radius: 12px;
+            font-size: 0.95rem;
+            font-weight: 700;
+            cursor: pointer;
+            transition: all 0.2s;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            box-shadow: 0 4px 15px rgba(0,0,0,0.12);
+        }
+        .btn:hover { transform: translateY(-2px); box-shadow: 0 6px 20px rgba(0,0,0,0.18); }
+        .btn-primary { background: linear-gradient(135deg, #00c853, #00b248); color: white; }
+        .btn-primary:disabled { background: #9e9e9e; cursor: not-allowed; transform: none; }
+        .btn-secondary { background: white; color: #5e35b1; border: 2px solid #5e35b1; }
+        .btn-danger { background: linear-gradient(135deg, #ff5252, #d32f2f); color: white; }
+        .btn-warning { background: linear-gradient(135deg, #ffd740, #ffab00); color: #333; }
+        
+        .toast {
+            position: fixed;
+            bottom: 30px;
+            left: 50%;
+            transform: translateX(-50%) translateY(100px);
+            background: #333;
+            color: white;
+            padding: 14px 28px;
+            border-radius: 12px;
+            font-weight: 700;
+            box-shadow: 0 8px 30px rgba(0,0,0,0.3);
+            opacity: 0;
+            transition: all 0.3s;
+            z-index: 1000;
+            white-space: nowrap;
+        }
+        .toast.show { transform: translateX(-50%) translateY(0); opacity: 1; }
+        .toast.success { background: #00c853; }
+        .toast.error { background: #ff5252; }
+        .toast.info { background: #5e35b1; }
+        
+        .setup-modal {
+            display: none;
+            position: fixed;
+            top: 0; left: 0;
+            width: 100%; height: 100%;
+            background: rgba(0,0,0,0.7);
+            z-index: 2000;
+            justify-content: center;
+            align-items: center;
+            padding: 20px;
+        }
+        .setup-modal.active { display: flex; }
+        .setup-content {
+            background: white;
+            border-radius: 20px;
+            padding: 32px;
+            max-width: 520px;
+            width: 100%;
+            box-shadow: 0 20px 60px rgba(0,0,0,0.4);
+        }
+        .setup-content h2 { margin-bottom: 14px; color: #333; }
+        .setup-content p { color: #666; margin-bottom: 18px; line-height: 1.6; font-size: 0.92rem; }
+        .setup-steps {
+            background: #f8f9fa;
+            border-radius: 12px;
+            padding: 16px;
+            margin-bottom: 20px;
+            font-size: 0.88rem;
+            color: #555;
+        }
+        .setup-steps ol { margin-left: 18px; line-height: 1.9; }
+        .setup-steps a { color: #5e35b1; text-decoration: none; font-weight: 700; }
+        .setup-input {
+            width: 100%;
+            padding: 14px;
+            border: 2px solid #e0e0e0;
+            border-radius: 12px;
+            font-size: 0.95rem;
+            margin-bottom: 16px;
+            transition: border-color 0.2s;
+        }
+        .setup-input:focus { outline: none; border-color: #5e35b1; }
+        .share-link-box {
+            background: rgba(255,255,255,0.95);
+            border-radius: 12px;
+            padding: 14px;
+            margin-top: 16px;
+            display: none;
+            align-items: center;
+            gap: 10px;
+            box-shadow: 0 4px 15px rgba(0,0,0,0.1);
+        }
+        .share-link-box.show { display: flex; }
+        .share-link-input {
+            flex: 1;
+            padding: 10px;
+            border: 1px solid #ddd;
+            border-radius: 8px;
+            font-size: 0.82rem;
+            background: white;
+        }
+        .text-preview {
+            background: #1e1e1e;
+            color: #d4d4d4;
+            border-radius: 12px;
+            padding: 16px;
+            margin-top: 16px;
+            font-family: "SF Mono", "Courier New", monospace;
+            font-size: 0.82rem;
+            line-height: 1.7;
+            white-space: pre-wrap;
+            word-break: break-all;
+            display: none;
+        }
+        .text-preview.show { display: block; }
+        
+        @media (max-width: 700px) {
+            .header h1 { font-size: 1.4rem; }
+            .ovens-grid { grid-template-columns: 1fr; }
+            .summary-grid { grid-template-columns: repeat(2, 1fr); }
+            .actions { flex-direction: column; }
+            .btn { width: 100%; justify-content: center; }
+            .status-bar { flex-direction: column; align-items: flex-start; }
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div class="header">
+            <h1>🔥 49V + 黄光区 SiC Boat 统计表</h1>
+            <p>共 4 个烤箱（49V ×1 + 黄光区 10#/9#/8# ×3），每个 2 槽位</p>
+        </div>
+        
+        <div class="status-bar">
+            <div class="status-item">
+                <div class="status-dot" id="statusDot"></div>
+                <span id="statusText">未连接</span>
+            </div>
+            <div class="status-item last-modified">
+                <span>🕐 上次修改：</span>
+                <span id="lastModified">--</span>
+                <span class="unsaved-indicator" id="unsavedIndicator">● 有未保存更改</span>
+            </div>
+            <div class="status-item">
+                <span>🆔 存储：</span>
+                <span id="pantryIdDisplay" style="font-family:monospace;font-size:0.82rem;color:#5e35b1;cursor:pointer;" title="点击修改">未设置</span>
+            </div>
+        </div>
+        
+        <!-- 49V 区域 -->
+        <div class="section-title">🏭 49V 区域</div>
+        <div class="ovens-grid" id="ovensGrid-49v"></div>
+        
+        <!-- 黄光区 -->
+        <div class="section-title">🟡 黄光区</div>
+        <div class="ovens-grid" id="ovensGrid-yellow"></div>
+        
+        <div class="summary-card">
+            <div class="summary-title">📊 数量汇总（全部4个烤箱）</div>
+            <div class="summary-grid">
+                <div class="summary-item total">
+                    <div class="summary-value" id="totalBoats">0</div>
+                    <div class="summary-label">总 Boat</div>
+                </div>
+                <div class="summary-item normal">
+                    <div class="summary-value" id="totalNormal">0</div>
+                    <div class="summary-label">Normal</div>
+                </div>
+                <div class="summary-item dummy">
+                    <div class="summary-value" id="totalDummy">0</div>
+                    <div class="summary-label">Dummy</div>
+                </div>
+                <div class="summary-item" style="background:#fff3e0;">
+                    <div class="summary-value" id="totalVacant" style="color:#e65100;">0</div>
+                    <div class="summary-label">空位</div>
+                </div>
+            </div>
+        </div>
+        
+        <div class="actions">
+            <button class="btn btn-primary" id="saveBtn" onclick="saveData()">💾 保存并提交</button>
+            <button class="btn btn-secondary" id="copyBtn" onclick="copyText()">📋 复制文本内容</button>
+            <button class="btn btn-warning" id="shareBtn" onclick="generateShareLink()">🔗 生成分享链接</button>
+            <button class="btn btn-danger" id="clearBtn" onclick="clearAll()">🗑️ 清空数据</button>
+        </div>
+        
+        <div class="share-link-box" id="shareLinkBox">
+            <input type="text" class="share-link-input" id="shareLinkInput" readonly>
+            <button class="btn btn-secondary" style="padding:8px 14px;font-size:0.8rem;" onclick="copyShareLink()">复制</button>
+        </div>
+        
+        <div class="text-preview" id="textPreview"></div>
+    </div>
+    
+    <div class="toast" id="toast"></div>
+    
+    <div class="setup-modal" id="setupModal">
+        <div class="setup-content">
+            <h2>🔧 首次使用设置</h2>
+            <p>要使用<strong>多人实时共享</strong>功能，需要一个 Pantry ID。数据存在免费云端，团队成员打开相同链接即可同步。</p>
+            <div class="setup-steps">
+                <ol>
+                    <li>访问 <a href="https://getpantry.cloud" target="_blank">getpantry.cloud</a></li>
+                    <li>点击 "Create Pantry" 创建存储篮</li>
+                    <li>复制生成的 Pantry ID（一串字母数字）</li>
+                    <li>粘贴到下方输入框，点击"开始使用"</li>
+                </ol>
+            </div>
+            <input type="text" class="setup-input" id="pantryIdInput" placeholder="例如：a1b2c3d4-e5f6-7890-abcd-ef1234567890">
+            <div style="display:flex;gap:12px;">
+                <button class="btn btn-primary" style="flex:1;" onclick="savePantryId()">🌐 开始使用（云端共享）</button>
+                <button class="btn btn-secondary" style="flex:1;" onclick="useLocalMode()">💻 仅本地使用</button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // ==================== 配置 ====================
+        const PANTRY_API_BASE = 'https://getpantry.cloud/apiv1';
+        const BASKET_NAME = 'sic-boat-stats-v2';
+        
+        // 烤箱定义: [区域, 编号列表]
+        const OVENS = [
+            { area: '49v', ids: ['49V'] },
+            { area: 'yellow', ids: ['10', '9', '8'] }
+        ];
+        const SLOTS = ['1', '2'];
+        const TYPES = [
+            { key: 'vacant', label: '空位', class: 'vacant' },
+            { key: 'normal', label: 'Normal', class: 'normal' },
+            { key: 'dummy', label: 'Dummy', class: 'dummy' }
+        ];
+        
+        // ==================== 状态 ====================
+        let pantryId = '';
+        let currentData = {};
+        let savedData = {};
+        let isLocalMode = false;
+        let lastModifiedTime = null;
+        
+        // ==================== 初始化 ====================
+        function init() {
+            const params = new URLSearchParams(window.location.search);
+            const urlPantryId = params.get('pantry');
+            
+            if (urlPantryId) {
+                pantryId = urlPantryId;
+                document.getElementById('pantryIdDisplay').textContent = pantryId.substring(0, 10) + '...';
+                loadData();
+            } else {
+                const savedId = localStorage.getItem('sic_boat_pantry_id_v2');
+                if (savedId) {
+                    pantryId = savedId;
+                    document.getElementById('pantryIdDisplay').textContent = pantryId.substring(0, 10) + '...';
+                    const newUrl = new URL(window.location);
+                    newUrl.searchParams.set('pantry', pantryId);
+                    window.history.replaceState({}, '', newUrl);
+                    loadData();
+                } else {
+                    document.getElementById('setupModal').classList.add('active');
+                }
+            }
+            
+            renderAllOvens();
+            updateSummary();
+            checkChanges();
+            
+            document.getElementById('pantryIdDisplay').addEventListener('click', () => {
+                document.getElementById('setupModal').classList.add('active');
+            });
+        }
+        
+        // ==================== 渲染 ====================
+        function renderAllOvens() {
+            OVENS.forEach(group => {
+                const gridId = group.area === '49v' ? 'ovensGrid-49v' : 'ovensGrid-yellow';
+                const grid = document.getElementById(gridId);
+                grid.innerHTML = '';
+                
+                group.ids.forEach(ovenId => {
+                    const card = document.createElement('div');
+                    card.className = 'oven-card';
+                    card.id = 'oven-' + ovenId;
+                    
+                    let slotsHtml = '';
+                    SLOTS.forEach(slotId => {
+                        const currentValue = getSlotValue(ovenId, slotId);
+                        slotsHtml += '<div class="slot">' +
+                            '<div class="slot-label">槽位 ' + slotId + '</div>' +
+                            '<div class="slot-options">' +
+                                TYPES.map(t => '<button class="slot-btn ' + (currentValue === t.key ? 'selected ' + t.class : '') + ' ' + t.class + '"' +
+                                    ' onclick="setSlot(\'' + ovenId + '\', \'' + slotId + '\', \'' + t.key + '\')">' +
+                                    t.label + '</button>').join('') +
+                            '</div></div>';
+                    });
+                    
+                    const normalCount = countType(ovenId, 'normal');
+                    const dummyCount = countType(ovenId, 'dummy');
+                    
+                    card.innerHTML = '<div class="oven-header">' +
+                        '<div class="oven-title">' +
+                            '<div class="oven-number">' + ovenId + '</div>' +
+                            '<span>' + (ovenId === '49V' ? '49V 烤箱' : '烤箱 #' + ovenId) + '</span>' +
+                        '</div>' +
+                        '<div class="oven-stats">' +
+                            '<span class="stat-badge normal">N:' + normalCount + '</span>' +
+                            '<span class="stat-badge dummy">D:' + dummyCount + '</span>' +
+                        '</div>' +
+                    '</div>' + slotsHtml;
+                    
+                    grid.appendChild(card);
+                });
+            });
+        }
+        
+        // ==================== 数据操作 ====================
+        function getSlotValue(ovenId, slotId) {
+            return currentData[ovenId] ? currentData[ovenId][slotId] : 'vacant';
+        }
+        
+        function setSlot(ovenId, slotId, type) {
+            if (!currentData[ovenId]) currentData[ovenId] = {};
+            currentData[ovenId][slotId] = type;
+            renderAllOvens();
+            updateSummary();
+            checkChanges();
+        }
+        
+        function countType(ovenId, type) {
+            let count = 0;
+            SLOTS.forEach(slotId => {
+                if (getSlotValue(ovenId, slotId) === type) count++;
+            });
+            return count;
+        }
+        
+        function updateSummary() {
+            let total = 0, normal = 0, dummy = 0, vacant = 0;
+            OVENS.forEach(group => {
+                group.ids.forEach(ovenId => {
+                    SLOTS.forEach(slotId => {
+                        const val = getSlotValue(ovenId, slotId);
+                        if (val !== 'vacant') total++;
+                        if (val === 'normal') normal++;
+                        if (val === 'dummy') dummy++;
+                        if (val === 'vacant') vacant++;
+                    });
+                });
+            });
+            
+            document.getElementById('totalBoats').textContent = total;
+            document.getElementById('totalNormal').textContent = normal;
+            document.getElementById('totalDummy').textContent = dummy;
+            document.getElementById('totalVacant').textContent = vacant;
+        }
+        
+        function checkChanges() {
+            const hasChanges = JSON.stringify(currentData) !== JSON.stringify(savedData);
+            const indicator = document.getElementById('unsavedIndicator');
+            
+            if (hasChanges) {
+                indicator.classList.add('show');
+                OVENS.forEach(g => g.ids.forEach(id => {
+                    const el = document.getElementById('oven-' + id);
+                    if (el) el.classList.add('has-changes');
+                }));
+            } else {
+                indicator.classList.remove('show');
+                OVENS.forEach(g => g.ids.forEach(id => {
+                    const el = document.getElementById('oven-' + id);
+                    if (el) el.classList.remove('has-changes');
+                }));
+            }
+        }
+        
+        // ==================== 云端操作 ====================
+        async function loadData() {
+            if (isLocalMode) {
+                const local = localStorage.getItem('sic_boat_local_data_v2');
+                if (local) {
+                    const parsed = JSON.parse(local);
+                    currentData = parsed.data || {};
+                    savedData = JSON.parse(JSON.stringify(currentData));
+                    lastModifiedTime = parsed.lastModified;
+                    updateLastModified();
+                    renderAllOvens();
+                    updateSummary();
+                }
+                setStatus('online', '本地模式');
+                return;
+            }
+            
+            if (!pantryId) return;
+            
+            setStatus('syncing', '同步中...');
+            try {
+                const response = await fetch(PANTRY_API_BASE + '/pantry/' + pantryId + '/basket/' + BASKET_NAME);
+                if (response.status === 404) {
+                    currentData = {};
+                    savedData = {};
+                    setStatus('online', '已连接（新数据）');
+                } else if (response.ok) {
+                    const result = await response.json();
+                    currentData = result.data || {};
+                    savedData = JSON.parse(JSON.stringify(currentData));
+                    lastModifiedTime = result.lastModified;
+                    updateLastModified();
+                    renderAllOvens();
+                    updateSummary();
+                    setStatus('online', '已同步');
+                } else {
+                    throw new Error('加载失败 ' + response.status);
+                }
+            } catch (err) {
+                setStatus('offline', '连接失败');
+                showToast('同步失败：' + err.message, 'error');
+            }
+        }
+        
+        async function saveData() {
+            if (isLocalMode) {
+                localStorage.setItem('sic_boat_local_data_v2', JSON.stringify({
+                    data: currentData,
+                    lastModified: new Date().toISOString()
+                }));
+                savedData = JSON.parse(JSON.stringify(currentData));
+                lastModifiedTime = new Date().toISOString();
+                updateLastModified();
+                checkChanges();
+                showToast('已保存到本地', 'success');
+                return;
+            }
+            
+            if (!pantryId) {
+                document.getElementById('setupModal').classList.add('active');
+                return;
+            }
+            
+            setStatus('syncing', '保存中...');
+            const saveBtn = document.getElementById('saveBtn');
+            saveBtn.disabled = true;
+            saveBtn.innerHTML = '⏳ 保存中...';
+            
+            try {
+                const payload = {
+                    data: currentData,
+                    lastModified: new Date().toISOString(),
+                    modifiedBy: 'user'
+                };
+                
+                const response = await fetch(PANTRY_API_BASE + '/pantry/' + pantryId + '/basket/' + BASKET_NAME, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(payload)
+                });
+                
+                if (response.ok) {
+                    savedData = JSON.parse(JSON.stringify(currentData));
+                    lastModifiedTime = payload.lastModified;
+                    updateLastModified();
+                    checkChanges();
+                    setStatus('online', '已保存');
+                    showToast('✅ 保存成功！所有人刷新都能看到最新数据', 'success');
+                } else {
+                    throw new Error('保存失败：' + response.status);
+                }
+            } catch (err) {
+                setStatus('offline', '保存失败');
+                showToast('保存失败：' + err.message, 'error');
+            } finally {
+                saveBtn.disabled = false;
+                saveBtn.innerHTML = '💾 保存并提交';
+            }
+        }
+        
+        // ==================== 其他功能 ====================
+        function copyText() {
+            let text = '49V + 黄光区 SiC Boat 统计表\n';
+            text += '================================\n';
+            text += '生成时间：' + new Date().toLocaleString('zh-CN') + '\n\n';
+            
+            OVENS.forEach(group => {
+                text += (group.area === '49v' ? '【49V 区域】\n' : '【黄光区】\n');
+                group.ids.forEach(ovenId => {
+                    text += '  烤箱 #' + ovenId + '\n';
+                    SLOTS.forEach(slotId => {
+                        const val = getSlotValue(ovenId, slotId);
+                        const label = TYPES.find(t => t.key === val).label;
+                        text += '    槽位' + slotId + '：' + label + '\n';
+                    });
+                    const n = countType(ovenId, 'normal');
+                    const d = countType(ovenId, 'dummy');
+                    text += '    小计：Normal=' + n + ', Dummy=' + d + '\n\n';
+                });
+            });
+            
+            let total = 0, normal = 0, dummy = 0;
+            OVENS.forEach(g => g.ids.forEach(ovenId => {
+                SLOTS.forEach(slotId => {
+                    const val = getSlotValue(ovenId, slotId);
+                    if (val !== 'vacant') total++;
+                    if (val === 'normal') normal++;
+                    if (val === 'dummy') dummy++;
+                });
+            }));
+            
+            text += '【汇总】\n';
+            text += '总 Boat 数：' + total + '\n';
+            text += 'Normal 总数：' + normal + '\n';
+            text += 'Dummy 总数：' + dummy + '\n';
+            
+            if (lastModifiedTime) {
+                text += '\n上次修改：' + new Date(lastModifiedTime).toLocaleString('zh-CN');
+            }
+            
+            navigator.clipboard.writeText(text).then(() => {
+                showToast('📋 文本已复制到剪贴板', 'success');
+            }).catch(() => {
+                const preview = document.getElementById('textPreview');
+                preview.textContent = text;
+                preview.classList.add('show');
+                showToast('请手动复制下方文本', 'info');
+            });
+        }
+        
+        function clearAll() {
+            if (!confirm('⚠️ 确定要清空所有 4 个烤箱的数据吗？此操作不可恢复！')) return;
+            currentData = {};
+            renderAllOvens();
+            updateSummary();
+            checkChanges();
+            showToast('数据已清空，请记得保存提交', 'info');
+        }
+        
+        function generateShareLink() {
+            if (!pantryId && !isLocalMode) {
+                showToast('请先设置 Pantry ID', 'error');
+                document.getElementById('setupModal').classList.add('active');
+                return;
+            }
+            
+            const url = new URL(window.location.href);
+            if (!isLocalMode) {
+                url.searchParams.set('pantry', pantryId);
+            }
+            const shareUrl = url.toString();
+            
+            const box = document.getElementById('shareLinkBox');
+            const input = document.getElementById('shareLinkInput');
+            input.value = shareUrl;
+            box.classList.add('show');
+            
+            navigator.clipboard.writeText(shareUrl).then(() => {
+                showToast('🔗 分享链接已复制！发给同事即可同步数据', 'success');
+            });
+        }
+        
+        function copyShareLink() {
+            const input = document.getElementById('shareLinkInput');
+            input.select();
+            navigator.clipboard.writeText(input.value);
+            showToast('链接已复制', 'success');
+        }
+        
+        // ==================== 设置 ====================
+        function savePantryId() {
+            const input = document.getElementById('pantryIdInput');
+            const id = input.value.trim();
+            
+            if (!id) {
+                showToast('请输入 Pantry ID', 'error');
+                return;
+            }
+            
+            pantryId = id;
+            localStorage.setItem('sic_boat_pantry_id_v2', id);
+            document.getElementById('pantryIdDisplay').textContent = id.substring(0, 10) + '...';
+            document.getElementById('setupModal').classList.remove('active');
+            
+            const newUrl = new URL(window.location);
+            newUrl.searchParams.set('pantry', id);
+            window.history.replaceState({}, '', newUrl);
+            
+            isLocalMode = false;
+            loadData();
+            showToast('Pantry ID 已设置，开始同步云端数据', 'success');
+        }
+        
+        function useLocalMode() {
+            isLocalMode = true;
+            document.getElementById('pantryIdDisplay').textContent = '本地模式';
+            document.getElementById('setupModal').classList.remove('active');
+            loadData();
+            showToast('已切换到本地模式（数据仅保存在本机浏览器）', 'info');
+        }
+        
+        // ==================== 辅助函数 ====================
+        function setStatus(type, text) {
+            const dot = document.getElementById('statusDot');
+            const label = document.getElementById('statusText');
+            dot.className = 'status-dot ' + type;
+            label.textContent = text;
+        }
+        
+        function updateLastModified() {
+            const el = document.getElementById('lastModified');
+            if (lastModifiedTime) {
+                el.textContent = new Date(lastModifiedTime).toLocaleString('zh-CN');
+            } else {
+                el.textContent = '从未修改';
+            }
+        }
+        
+        function showToast(message, type) {
+            const toast = document.getElementById('toast');
+            toast.textContent = message;
+            toast.className = 'toast ' + type;
+            requestAnimationFrame(() => toast.classList.add('show'));
+            setTimeout(() => toast.classList.remove('show'), 3000);
+        }
+        
+        window.addEventListener('DOMContentLoaded', init);
+    </script>
+</body>
+</html>
