@@ -335,8 +335,8 @@
                 <span class="unsaved-indicator" id="unsavedIndicator">● 有未保存更改</span>
             </div>
             <div class="status-item">
-                <span>🆔 存储：</span>
-                <span id="pantryIdDisplay" style="font-family:monospace;font-size:0.82rem;color:#5e35b1;cursor:pointer;" title="点击修改">未设置</span>
+                <span>☁️ 存储：</span>
+                <span id="pantryIdDisplay" style="font-family:monospace;font-size:0.82rem;color:#5e35b1;">Cloudflare KV</span>
             </div>
         </div>
 
@@ -400,29 +400,10 @@
     
     <div class="toast" id="toast"></div>
     
-    <div class="setup-modal" id="setupModal">
-        <div class="setup-content">
-            <h2>🔧 首次使用设置</h2>
-            <p>要使用<strong>多人实时共享</strong>功能，需要一个 Pantry ID。数据存在免费云端，团队成员打开相同链接即可同步。</p>
-            <div class="setup-steps">
-                <ol>
-                    <li>访问 <a href="https://getpantry.cloud" target="_blank">getpantry.cloud</a></li>
-                    <li>点击 "Create Pantry" 创建存储篮</li>
-                    <li>复制生成的 Pantry ID（一串字母数字）</li>
-                    <li>粘贴到下方输入框，点击"开始使用"</li>
-                </ol>
-            </div>
-            <input type="text" class="setup-input" id="pantryIdInput" placeholder="例如：a1b2c3d4-e5f6-7890-abcd-ef1234567890">
-            <div style="display:flex;gap:12px;">
-                <button class="btn btn-primary" style="flex:1;" onclick="savePantryId()">🌐 开始使用（云端共享）</button>
-                <button class="btn btn-secondary" style="flex:1;" onclick="useLocalMode()">💻 仅本地使用</button>
-            </div>
-        </div>
-    </div>
     <script>
-        const PANTRY_API_BASE = 'https://getpantry.cloud/apiv1';
-        const BASKET_NAME = 'sic-boat-stats-v2';
-        
+        // Cloudflare Worker API：这是你的固定后端地址
+        const API_BASE = 'https://sic-boat-api.hww653516.workers.dev';
+
         const OVENS = [
             { area: '49v', ids: ['49V'] },
             { area: 'yellow', ids: ['10', '9', '8'] }
@@ -433,8 +414,7 @@
             { key: 'normal', label: 'Normal', class: 'normal' },
             { key: 'dummy', label: 'Dummy', class: 'dummy' }
         ];
-        
-        let pantryId = '';
+
         let currentData = {};
         let savedData = {};
         let currentSubmitter = '';
@@ -443,54 +423,32 @@
         let savedRemark = '';
         let isLocalMode = false;
         let lastModifiedTime = null;
-        
+
         function init() {
-            const params = new URLSearchParams(window.location.search);
-            const urlPantryId = params.get('pantry');
-            
             const savedLocalSubmitter = localStorage.getItem('sic_boat_submitter_v2');
             if (savedLocalSubmitter) {
                 currentSubmitter = savedLocalSubmitter;
                 document.getElementById('submitterInput').value = savedLocalSubmitter;
             }
-            
-            if (urlPantryId) {
-                pantryId = urlPantryId;
-                document.getElementById('pantryIdDisplay').textContent = pantryId.substring(0, 10) + '...';
-                loadData();
-            } else {
-                const savedId = localStorage.getItem('sic_boat_pantry_id_v2');
-                if (savedId) {
-                    pantryId = savedId;
-                    document.getElementById('pantryIdDisplay').textContent = pantryId.substring(0, 10) + '...';
-                    const newUrl = new URL(window.location);
-                    newUrl.searchParams.set('pantry', pantryId);
-                    window.history.replaceState({}, '', newUrl);
-                    loadData();
-                } else {
-                    document.getElementById('setupModal').classList.add('active');
-                }
-            }
-            
+
             renderAllOvens();
             updateSummary();
             checkChanges();
-            
-            document.getElementById('pantryIdDisplay').addEventListener('click', () => {
-                document.getElementById('setupModal').classList.add('active');
-            });
-            
+
             document.getElementById('submitterInput').addEventListener('input', function() {
                 currentSubmitter = this.value.trim();
                 localStorage.setItem('sic_boat_submitter_v2', currentSubmitter);
                 checkChanges();
             });
+
             document.getElementById('remarkInput').addEventListener('input', function() {
                 currentRemark = this.value.trim();
                 checkChanges();
             });
+
+            loadData();
         }
-        
+
         function renderAllOvens() {
             OVENS.forEach(group => {
                 const gridId = group.area === '49v' ? 'ovensGrid-49v' : 'ovensGrid-yellow';
@@ -604,68 +562,54 @@
         }
         
         async function loadData() {
-            if (isLocalMode) {
-                const local = localStorage.getItem('sic_boat_local_data_v2');
-                if (local) {
-                    const parsed = JSON.parse(local);
-                    currentData = parsed.data || {};
-                    savedData = JSON.parse(JSON.stringify(currentData));
-                    currentSubmitter = parsed.submitter || currentSubmitter || '';
-                    currentRemark = parsed.remark || '';
-                    savedSubmitter = currentSubmitter;
-                    savedRemark = currentRemark;
-                    lastModifiedTime = parsed.lastModified;
-                    applyMetaToInputs();
-                    updateLastModified();
-                    renderAllOvens();
-                    updateSummary();
-                    checkChanges();
-                }
-                setStatus('online', '本地模式');
-                return;
-            }
-            
-            if (!pantryId) return;
-            
-            setStatus('syncing', '同步中...');
+            setStatus('syncing', '连接 Cloudflare...');
             try {
-                const response = await fetch(PANTRY_API_BASE + '/pantry/' + pantryId + '/basket/' + BASKET_NAME);
-                if (response.status === 404) {
-                    currentData = {};
-                    savedData = {};
-                    setStatus('online', '已连接（新数据）');
-                } else if (response.ok) {
-                    const result = await response.json();
-                    currentData = result.data || {};
-                    savedData = JSON.parse(JSON.stringify(currentData));
-                    currentSubmitter = result.submitter || currentSubmitter || '';
-                    currentRemark = result.remark || '';
-                    savedSubmitter = currentSubmitter;
-                    savedRemark = currentRemark;
-                    lastModifiedTime = result.lastModified;
-                    applyMetaToInputs();
-                    updateLastModified();
-                    renderAllOvens();
-                    updateSummary();
-                    checkChanges();
-                    setStatus('online', '已同步');
-                } else {
-                    throw new Error('加载失败 ' + response.status);
+                const response = await fetch(API_BASE + '/api/boat', {
+                    method: 'GET',
+                    cache: 'no-store'
+                });
+
+                if (!response.ok) {
+                    const body = await response.text();
+                    throw new Error('读取失败：HTTP ' + response.status + (body ? ' - ' + body.slice(0, 160) : ''));
                 }
+
+                const result = await response.json();
+                if (!result.success) {
+                    throw new Error(result.error || '服务器返回读取失败');
+                }
+
+                // Worker 返回结构：{ success: true, data: { data, submitter, remark, lastModified } }
+                const record = result.data || {};
+                currentData = record.data || {};
+                savedData = JSON.parse(JSON.stringify(currentData));
+                currentSubmitter = record.submitter || currentSubmitter || '';
+                currentRemark = record.remark || '';
+                savedSubmitter = currentSubmitter;
+                savedRemark = currentRemark;
+                lastModifiedTime = record.lastModified || null;
+
+                applyMetaToInputs();
+                updateLastModified();
+                renderAllOvens();
+                updateSummary();
+                checkChanges();
+
+                setStatus('online', record.lastModified ? '已同步 Cloudflare KV' : '已连接（暂无数据）');
             } catch (err) {
                 setStatus('offline', '连接失败');
                 showToast('同步失败：' + err.message, 'error');
             }
         }
-        
+
         function collectMetaFromInputs() {
             currentSubmitter = document.getElementById('submitterInput').value.trim();
             currentRemark = document.getElementById('remarkInput').value.trim();
         }
-        
+
         async function saveData() {
             collectMetaFromInputs();
-            
+
             if (isLocalMode) {
                 localStorage.setItem('sic_boat_local_data_v2', JSON.stringify({
                     data: currentData,
@@ -673,7 +617,6 @@
                     remark: currentRemark,
                     lastModified: new Date().toISOString()
                 }));
-                if (currentSubmitter) localStorage.setItem('sic_boat_submitter_v2', currentSubmitter);
                 savedData = JSON.parse(JSON.stringify(currentData));
                 savedSubmitter = currentSubmitter;
                 savedRemark = currentRemark;
@@ -683,45 +626,44 @@
                 showToast('已保存到本地', 'success');
                 return;
             }
-            
-            if (!pantryId) {
-                document.getElementById('setupModal').classList.add('active');
-                return;
-            }
-            
-            setStatus('syncing', '保存中...');
+
+            setStatus('syncing', '保存到 Cloudflare...');
             const saveBtn = document.getElementById('saveBtn');
             saveBtn.disabled = true;
             saveBtn.innerHTML = '⏳ 保存中...';
-            
+
             try {
                 const payload = {
                     data: currentData,
                     submitter: currentSubmitter,
                     remark: currentRemark,
-                    lastModified: new Date().toISOString(),
                     modifiedBy: currentSubmitter || 'user'
                 };
-                
-                const response = await fetch(PANTRY_API_BASE + '/pantry/' + pantryId + '/basket/' + BASKET_NAME, {
+
+                const response = await fetch(API_BASE + '/api/boat', {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify(payload)
                 });
-                
-                if (response.ok) {
-                    savedData = JSON.parse(JSON.stringify(currentData));
-                    savedSubmitter = currentSubmitter;
-                    savedRemark = currentRemark;
-                    lastModifiedTime = payload.lastModified;
-                    if (currentSubmitter) localStorage.setItem('sic_boat_submitter_v2', currentSubmitter);
-                    updateLastModified();
-                    checkChanges();
-                    setStatus('online', '已保存');
-                    showToast('✅ 保存成功！所有人刷新都能看到最新数据', 'success');
-                } else {
-                    throw new Error('保存失败：' + response.status);
+
+                const result = await response.json().catch(() => ({}));
+                if (!response.ok || !result.success) {
+                    throw new Error(result.error || ('保存失败：HTTP ' + response.status));
                 }
+
+                savedData = JSON.parse(JSON.stringify(currentData));
+                savedSubmitter = currentSubmitter;
+                savedRemark = currentRemark;
+                lastModifiedTime = result.lastModified || new Date().toISOString();
+
+                if (currentSubmitter) {
+                    localStorage.setItem('sic_boat_submitter_v2', currentSubmitter);
+                }
+
+                updateLastModified();
+                checkChanges();
+                setStatus('online', '已保存到 Cloudflare KV');
+                showToast('✅ 保存成功！其他人打开网页后可读取共享数据', 'success');
             } catch (err) {
                 setStatus('offline', '保存失败');
                 showToast('保存失败：' + err.message, 'error');
@@ -730,7 +672,7 @@
                 saveBtn.innerHTML = '💾 保存并提交';
             }
         }
-        
+
         function buildStatsText() {
             collectMetaFromInputs();
             const t = getTotals();
@@ -823,26 +765,17 @@
         }
         
         function generateShareLink() {
-            if (!pantryId && !isLocalMode) {
-                showToast('请先设置 Pantry ID', 'error');
-                document.getElementById('setupModal').classList.add('active');
-                return;
-            }
-            
-            const url = new URL(window.location.href);
-            if (!isLocalMode) {
-                url.searchParams.set('pantry', pantryId);
-            }
-            const shareUrl = url.toString();
-            
+            // 所有人使用同一个页面地址，数据统一保存在同一个 Cloudflare KV Key 中
+            const shareUrl = window.location.origin + window.location.pathname;
+
             const box = document.getElementById('shareLinkBox');
             const input = document.getElementById('shareLinkInput');
             input.value = shareUrl;
             box.classList.add('show');
-            
+
             if (navigator.clipboard && navigator.clipboard.writeText) {
                 navigator.clipboard.writeText(shareUrl).then(() => {
-                    showToast('🔗 分享链接已复制！发给同事即可同步数据', 'success');
+                    showToast('🔗 分享链接已复制！同事打开即可访问同一份统计数据', 'success');
                 }).catch(() => {
                     showToast('链接已生成，请点击「复制链接」', 'info');
                 });
@@ -850,7 +783,7 @@
                 showToast('链接已生成，请点击「复制链接」', 'info');
             }
         }
-        
+
         function copyShareLink() {
             const input = document.getElementById('shareLinkInput');
             input.select();
@@ -862,38 +795,7 @@
                 showToast('链接已复制', 'success');
             }
         }
-        
-        function savePantryId() {
-            const input = document.getElementById('pantryIdInput');
-            const id = input.value.trim();
-            
-            if (!id) {
-                showToast('请输入 Pantry ID', 'error');
-                return;
-            }
-            
-            pantryId = id;
-            localStorage.setItem('sic_boat_pantry_id_v2', id);
-            document.getElementById('pantryIdDisplay').textContent = id.substring(0, 10) + '...';
-            document.getElementById('setupModal').classList.remove('active');
-            
-            const newUrl = new URL(window.location);
-            newUrl.searchParams.set('pantry', id);
-            window.history.replaceState({}, '', newUrl);
-            
-            isLocalMode = false;
-            loadData();
-            showToast('Pantry ID 已设置，开始同步云端数据', 'success');
-        }
-        
-        function useLocalMode() {
-            isLocalMode = true;
-            document.getElementById('pantryIdDisplay').textContent = '本地模式';
-            document.getElementById('setupModal').classList.remove('active');
-            loadData();
-            showToast('已切换到本地模式（数据仅保存在本机浏览器）', 'info');
-        }
-        
+
         function setStatus(type, text) {
             const dot = document.getElementById('statusDot');
             const label = document.getElementById('statusText');
